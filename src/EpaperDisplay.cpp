@@ -365,7 +365,7 @@ void drawSettingsRow(int index) {
   if (item.type == SettingType::Placeholder) {
     snprintf(valueBuf, sizeof(valueBuf), "XXX");
   } else if (item.type == SettingType::Action) {
-    snprintf(valueBuf, sizeof(valueBuf), ">");
+    valueBuf[0] = '\0'; // no trailing indicator — just the row label ("Upload sound"/"WiFi") — per explicit request
   } else if (item.type == SettingType::SoundChoice) {
     const char *label = editingThis ? getSoundChoiceLabel(getSettingsDraftValue()) : getSelectedSoundLabel();
     snprintf(valueBuf, sizeof(valueBuf), "%s", label);
@@ -560,6 +560,20 @@ constexpr int16_t kQrRenderedSize = kQrModules * kQrModuleScale;
 constexpr int16_t kQrX = kScreenW - kQrMargin - kQrRenderedSize;
 constexpr int16_t kQrY = kQrMargin + (kQrAreaSize - kQrRenderedSize) / 2;
 
+constexpr const char *kExitHintText = "Press snooze to exit";
+// Bottom-aligned with the QR code's own bottom edge, left-aligned with
+// the rest of this screen's text (kUploadTextX) — explicit request.
+// The string has no descenders, so its baseline can sit right at the
+// QR's bottom pixel row without looking visually low.
+constexpr int16_t kUploadExitHintBaselineY = kQrY + kQrRenderedSize - 5; // nudged up 5px per live feedback
+// Drawn with GoogleSansFlex_Regular13pt7b, not the smaller-looking
+// GoogleSansFlex_Regular12pt7b used elsewhere on this screen — that
+// font's glyph table only covers 0x20-0x5A (space..'Z', no lowercase:
+// it was generated for the clock face's month name, always rendered
+// UPPERCASE via toUpper()). Using it here silently dropped every
+// lowercase letter, leaving only "P" visible — confirmed live.
+// 13pt7b's 0x20-0x7A range covers the full lowercase alphabet.
+
 // Doesn't change during an upload session (the URL is fixed), so this
 // is only ever called once from drawUploadScreen()'s full refresh, not
 // from updateUploadStatusPartial()'s partial one.
@@ -593,6 +607,8 @@ void drawUploadScreen() {
     drawWideText(display, kUploadTextX, kUploadUrlBaselineY, getSoundUploadUrl().c_str(),
                  GoogleSansFlex_Regular13pt7b, GxEPD_BLACK);
     drawUploadStatusArea();
+    drawWideText(display, kUploadTextX, kUploadExitHintBaselineY, kExitHintText, GoogleSansFlex_Regular13pt7b,
+                 GxEPD_BLACK);
     drawUploadQrCode();
   } while (display.nextPage());
 }
@@ -628,6 +644,8 @@ constexpr int16_t kWifiSetupQrModuleScale = kWifiSetupQrAreaSize / kWifiSetupQrM
 constexpr int16_t kWifiSetupQrRenderedSize = kWifiSetupQrModules * kWifiSetupQrModuleScale;
 constexpr int16_t kWifiSetupQrX = kScreenW - kWifiSetupQrMargin - kWifiSetupQrRenderedSize;
 constexpr int16_t kWifiSetupQrY = kWifiSetupQrMargin + (kWifiSetupQrAreaSize - kWifiSetupQrRenderedSize) / 2;
+// Bottom-aligned with the QR code, same reasoning as kUploadExitHintBaselineY above.
+constexpr int16_t kWifiSetupExitHintBaselineY = kWifiSetupQrY + kWifiSetupQrRenderedSize - 5; // nudged up 5px per live feedback
 
 void drawWifiSetupStatusArea() {
   drawWideText(display, kWifiSetupTextX, kWifiSetupStatusBaselineY, getWifiSetupStatusLine().c_str(),
@@ -671,6 +689,8 @@ void drawWifiSetupScreen() {
     drawWideText(display, kWifiSetupTextX, kWifiSetupPasswordBaselineY, passwordLine.c_str(),
                  GoogleSansFlex_Regular13pt7b, GxEPD_BLACK);
     drawWifiSetupStatusArea();
+    drawWideText(display, kWifiSetupTextX, kWifiSetupExitHintBaselineY, kExitHintText, GoogleSansFlex_Regular13pt7b,
+                 GxEPD_BLACK);
     drawWifiSetupQrCode();
   } while (display.nextPage());
 }

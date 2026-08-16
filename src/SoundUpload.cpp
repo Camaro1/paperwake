@@ -7,6 +7,7 @@
 #include "EpaperDisplay.h"
 #include "SdCard.h"
 #include "SettingsMenu.h"
+#include "WebPortalStyle.h"
 
 namespace {
 
@@ -85,9 +86,9 @@ void appendSoundListHtml(String &html) {
   String hiddenForms;
 
   html += "<form method='POST' action='/select'><ul>";
-  html += "<li><input type='radio' name='file' value=''";
+  html += "<li><span><input type='radio' name='file' value=''";
   if (currentSelection.length() == 0) html += " checked";
-  html += "> Tone</li>";
+  html += "> Tone</span></li>";
 
   sdLock(); // see SdCard.h — shared with Sound.cpp's background preload
   File dir = SD.open(kSoundsDir);
@@ -98,14 +99,14 @@ void appendSoundListHtml(String &html) {
       if (!entry.isDirectory()) {
         String name = entry.name(); // just the filename, SD.open(kSoundsDir) yields relative entries
         String i = String(idx);
-        html += "<li><input type='radio' name='file' value='" + name + "'";
+        html += "<li><span><input type='radio' name='file' value='" + name + "'";
         if (name == currentSelection) html += " checked";
-        html += "> " + name +
-                " <button type='button' onclick=\"var n=prompt('New name:','" + name +
+        html += "> " + name + "</span><span>" +
+                "<button type='button' onclick=\"var n=prompt('New name:','" + name +
                 "'); if(n){document.getElementById('rn_" + i + "').value=n;"
                 "document.getElementById('rf_" + i + "').submit();}\">Rename</button>"
                 " <button type='button' onclick=\"document.getElementById('del_" + i +
-                "').submit()\">Delete</button></li>";
+                "').submit()\">Delete</button></span></li>";
         hiddenForms += "<form id='rf_" + i +
                         "' style='display:none' method='POST' action='/rename'>"
                         "<input type='hidden' name='oldName' value='" +
@@ -126,7 +127,7 @@ void appendSoundListHtml(String &html) {
 }
 
 void handleRoot() {
-  String html = "<html><body><h3>PaperWake - Upload sound</h3>";
+  String html = String("<html><head>") + kWebPortalHead + "</head><body><h3>PaperWake - Upload sound</h3>";
   appendSoundListHtml(html);
   html +=
       "<form method='POST' action='/upload' enctype='multipart/form-data'>"

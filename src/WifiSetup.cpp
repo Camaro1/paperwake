@@ -6,6 +6,7 @@
 
 #include "EpaperDisplay.h"
 #include "TimeSync.h"
+#include "WebPortalStyle.h"
 
 namespace {
 
@@ -24,13 +25,16 @@ String pendingPassword;
 bool connectedFlag = false;
 
 void handleRoot() {
-  String html = "<html><body><h3>PaperWake - Connect to wifi</h3><p>" + statusLine + "</p>";
+  String html = String("<html><head>") + kWebPortalHead + "</head><body><h3>PaperWake - Connect to wifi</h3><p>" +
+                 statusLine + "</p>";
   if (connecting) {
     // No JS polling needed — the browser just reloads itself every 2s
     // until handleWifiSetup()'s state machine (WifiSetup.cpp) resolves
     // the attempt and statusLine changes to "Connected!"/"Connection failed".
-    html = "<html><head><meta http-equiv='refresh' content='2'></head><body>"
-           "<h3>PaperWake - Connect to wifi</h3><p>" + statusLine + "</p></body></html>";
+    html = String("<html><head><meta http-equiv='refresh' content='2'>") + kWebPortalHead +
+           "</head><body>"
+           "<h3>PaperWake - Connect to wifi</h3><p>" +
+           statusLine + "</p></body></html>";
     server.send(200, "text/html", html);
     return;
   }
@@ -63,8 +67,8 @@ void handleScan() {
       // popup) — no escaping of the SSID text, consistent with how
       // filenames are handled unescaped there too on this
       // trusted-local-network-only portal.
-      html += "<li><button type='button' onclick=\"document.getElementById('ssid').value='" +
-              WiFi.SSID(i) + "'\">" + WiFi.SSID(i) + "</button> (" + String(WiFi.RSSI(i)) + " dBm)</li>";
+      html += "<li><button type='button' onclick=\"document.getElementById('ssid').value='" + WiFi.SSID(i) +
+              "'\">" + WiFi.SSID(i) + "</button><span>" + String(WiFi.RSSI(i)) + " dBm</span></li>";
     }
     html += "</ul>";
     lastScanHtml = html;
