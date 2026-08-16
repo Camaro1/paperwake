@@ -2,17 +2,29 @@
 
 void initControls();
 
-// Each of these is edge-triggered and consumed once per call: it
-// returns true at most once per physical press, regardless of how
-// often the function is polled — with one exception: rotateUpPressed()
-// and rotateDownPressed() auto-repeat while held (after an initial
-// delay), so holding the dial keeps advancing the value like a held
-// keyboard key, rather than requiring separate discrete presses.
-bool rotateUpPressed();
-bool rotateDownPressed();
+// rotateConfPressed()/menuButtonPressed()/exitButtonPressed() are
+// edge-triggered and consumed once per call: each returns true at most
+// once per physical press, regardless of how often the function is
+// polled.
 bool rotateConfPressed();
 bool menuButtonPressed();
 bool exitButtonPressed();
+
+// Net number of UP/DOWN steps accumulated since the last call (0 if
+// none pending) — from either the rotate-switch (auto-repeats while
+// held, one step at a time) or the loose EC11 encoder (can accumulate
+// more than one step between two calls). Steps are counted the moment
+// they physically happen — the encoder's quadrature decode runs in a
+// hardware interrupt, unaffected by how long the caller takes between
+// calls — and never dropped: if e.g. an e-paper partial refresh blocks
+// the caller for a few hundred ms while the dial keeps turning, the
+// next call simply returns however many steps piled up during that
+// window instead of just the first one. Callers that apply each step
+// at a fixed size (e.g. 1 minute) multiply by the returned count to
+// apply the whole batch in one go, refreshing the display once with
+// the final value rather than once per individual step.
+int rotateUpSteps();
+int rotateDownSteps();
 
 // Fires once per physical hold, when EXIT has been held continuously
 // past a long-press threshold (~800ms) — independent of, and in
@@ -30,9 +42,13 @@ bool exitButtonLongPressed();
 // never both fire for the same press.
 bool exitButtonShortReleased();
 
-// Valid only right after rotateUpPressed()/rotateDownPressed() just
-// returned true: was that specific step a "fast" one (sustained
-// rotate-switch hold, or a quickly-turned encoder detent)? Lets a
-// caller pick a coarse vs. fine step size — see main.cpp's alarm-time
-// editing for the intended use.
+// Valid only right after rotateUpSteps()/rotateDownSteps() just
+// returned nonzero: was the most recently folded-in step a "fast" one
+// (sustained rotate-switch hold, or a quickly-turned encoder detent)?
+// Currently unused — superseded by rotateUpSteps()/rotateDownSteps()'s
+// own returned step count, which is a more direct signal of how fast
+// the dial is turning than this binary fast/slow flag ever was. Left
+// in place rather than removed (deliberately not touching more
+// encoder-adjacent code than necessary — see git history for past bugs
+// here).
 bool rotateStepWasFast();

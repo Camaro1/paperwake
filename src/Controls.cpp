@@ -28,7 +28,10 @@ struct Button {
   bool lastStable = true; // buttons are active-low (pull-up)
   bool lastReading = true;
   unsigned long lastChangeMs = 0;
-  bool pending = false;
+  // Accumulates (see consume() below) rather than a plain flag — for
+  // upBtn/downBtn this can reach >1 (multiple encoder detents piled up
+  // between two consumes); every other button only ever reaches 1.
+  int pending = 0;
   unsigned long pressStartMs = 0;
   unsigned long lastRepeatMs = 0;
   // Long-press support (independent of autoRepeat above, a different
@@ -125,7 +128,7 @@ void pollButton(Button &b) {
   if (millis() - b.lastChangeMs > kDebounceMs && reading != b.lastStable) {
     b.lastStable = reading;
     if (b.lastStable == LOW) { // press edge (active-low)
-      b.pending = true;
+      b.pending += 1;
       b.lastStepFast = false; // a fresh press is always "slow" (fine step)
       b.pressStartMs = millis();
       b.lastRepeatMs = b.pressStartMs;
@@ -151,7 +154,7 @@ void pollButton(Button &b) {
   if (b.autoRepeat && reading == LOW) {
     unsigned long now = millis();
     if (now - b.pressStartMs >= kRepeatDelayMs && now - b.lastRepeatMs >= kRepeatIntervalMs) {
-      b.pending = true;
+      b.pending += 1;
       b.lastStepFast = true; // sustained hold = a "fast" step (coarse jump)
       b.lastRepeatMs = now;
     }
@@ -190,10 +193,13 @@ void pollButton(Button &b) {
   }
 }
 
-bool consume(Button &b) {
-  if (!b.pending) return false;
-  b.pending = false;
-  return true;
+// Returns the accumulated count (0 if none pending) and resets it —
+// callers that only care whether it fired at all can treat the
+// returned int as a bool (implicit nonzero -> true), same as before.
+int consume(Button &b) {
+  int n = b.pending;
+  b.pending = 0;
+  return n;
 }
 
 bool consumeLongPress(Button &b) {
@@ -229,9 +235,9 @@ void pollAll() {
   for (Button *b : allButtons) pollButton(*b);
 
   // Fold any newly-completed encoder detent(s) into the same
-  // upBtn/downBtn.pending flags the rotate switch already drives —
-  // rotateUpPressed()/rotateDownPressed() below don't need to know
-  // which physical input actually produced the step.
+  // upBtn/downBtn.pending counters the rotate switch already drives —
+  // rotateUpSteps()/rotateDownSteps() below don't need to know which
+  // physical input actually produced the step(s).
   noInterrupts();
   int32_t rawSteps = encoderRawSteps;
   unsigned long detentMs = encoderLastDetentMs;
@@ -270,15 +276,17 @@ void pollAll() {
     bool fast = prevDetentMs != 0 && (detentMs - prevDetentMs) < kEncoderFastDetentGapMs;
     Serial.printf("[Encoder] rawSteps=%ld detents=%ld gap=%lums -> %s (%s)\n", (long)rawSteps, (long)detents,
                   detentMs - prevDetentMs, detents > 0 ? "UP" : "DOWN", fast ? "fast" : "slow");
-    // pending is a single boolean, not a counter — a very fast flick
-    // producing >1 detent between two polls (loop() runs ~every
-    // 10ms) would only register as one step here. Revisit if that
-    // turns out to be a real issue once this is physically testable.
+    // Accumulates (+=), not just set — a fast flick producing >1
+    // detent between two polls (loop() runs ~every 10ms, or far less
+    // often right after a blocking e-paper partial refresh) piles up
+    // here instead of dropping every detent past the first; the next
+    // rotateUpSteps()/rotateDownSteps() call returns however many
+    // landed since it last consumed.
     if (detents > 0) {
-      upBtn.pending = true;
+      upBtn.pending += detents;
       upBtn.lastStepFast = fast;
     } else {
-      downBtn.pending = true;
+      downBtn.pending += -detents;
       downBtn.lastStepFast = fast;
     }
   }
@@ -289,25 +297,24 @@ namespace {
 bool lastConsumedStepFast = false;
 } // namespace
 
-bool rotateUpPressed() {
+int rotateUpSteps() {
   pollAll();
-  if (!consume(upBtn)) return false;
-  lastConsumedStepFast = upBtn.lastStepFast;
-  return true;
+  int n = consume(upBtn);
+  if (n > 0) lastConsumedStepFast = upBtn.lastStepFast;
+  return n;
 }
 
-bool rotateDownPressed() {
+int rotateDownSteps() {
   pollAll();
-  if (!consume(downBtn)) return false;
-  lastConsumedStepFast = downBtn.lastStepFast;
-  return true;
+  int n = consume(downBtn);
+  if (n > 0) lastConsumedStepFast = downBtn.lastStepFast;
+  return n;
 }
 
-// Call right after rotateUpPressed()/rotateDownPressed() returned
-// true, to find out whether that particular step was a "fast" one
-// (sustained rotate-switch hold, or a quickly-turned encoder detent)
-// — callers can use this to pick a coarse vs. fine step size without
-// caring which physical input produced it.
+// Call right after rotateUpSteps()/rotateDownSteps() returned nonzero,
+// to find out whether the most recently folded-in step was a "fast"
+// one (sustained rotate-switch hold, or a quickly-turned encoder
+// detent). Currently unused — see the declaration in Controls.h.
 bool rotateStepWasFast() { return lastConsumedStepFast; }
 
 bool rotateConfPressed() {

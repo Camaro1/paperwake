@@ -197,8 +197,10 @@ void loop() {
   // Buttons are polled every loop iteration (fast, ~10ms cadence) so
   // short presses are never missed. Everything time/WiFi/display
   // related is throttled separately via millis(), not via delay().
-  bool up = rotateUpPressed();
-  bool down = rotateDownPressed();
+  int upSteps = rotateUpSteps();
+  int downSteps = rotateDownSteps();
+  bool up = upSteps > 0;
+  bool down = downSteps > 0;
   bool menu = menuButtonPressed();
   bool exitPressed = exitButtonPressed();
   bool exitLongPressed = exitButtonLongPressed();
@@ -302,11 +304,14 @@ void loop() {
       if (up) {
         // Reversed per explicit feedback — "up"/clockwise now
         // decreases the value while editing (opposite of row
-        // navigation's up/down, which stays as-is).
-        settingsAdjustDraft(-1);
+        // navigation's up/down, which stays as-is). upSteps can be >1
+        // if several encoder detents piled up while the previous
+        // partial refresh below was blocking — applied in one shot
+        // rather than one refresh per detent.
+        settingsAdjustDraft(-upSteps);
         updateSettingsRowPartial(index);
       } else if (down) {
-        settingsAdjustDraft(1);
+        settingsAdjustDraft(downSteps);
         updateSettingsRowPartial(index);
       } else if (confPressed) {
         settingsCommitEdit();
@@ -442,8 +447,12 @@ void loop() {
         }
         int step = editingAlarmHour ? kAlarmEditHourStepMinutes : kAlarmEditMinuteStepMinutes;
         // Reversed per explicit feedback — "up"/clockwise now
-        // decreases the alarm time.
-        adjustAlarmEditMinutes(up ? -step : step);
+        // decreases the alarm time. upSteps/downSteps can be >1 if
+        // several encoder detents piled up while the previous partial
+        // refresh below was blocking — applied in one shot (e.g. +3
+        // minutes) rather than one refresh per detent.
+        int steps = up ? upSteps : downSteps;
+        adjustAlarmEditMinutes((up ? -step : step) * steps);
         lastAlarmEditActivityMillis = millis();
         AlarmTime draft = getAlarmDraft();
         updateAlarmIconPartial(now, draft.hour, draft.minute, getAlarm().enabled, true, false, editingAlarmHour);
