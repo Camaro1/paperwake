@@ -13,9 +13,20 @@ int snoozeMinutes = 9;
 int autoOffMinutes = 10;
 int volumePercent = 70;
 int fadeInSeconds = 0; // default: no fade-in, matches the behavior before this setting existed
-int lightEnabled = 0; // default off: no wake-up-light ramp until the user turns it on
-int lightIntensityPercent = 70;
+// Default off (0 = "Off"): no wake-up-light ramp until the user raises
+// this above 0 — this doubles as the master enable (see
+// getLightEnabled()), there's no separate on/off item anymore.
+int lightIntensityPercent = 0;
 int lightDurationMinutes = 20;
+// Default ~matches the old fixed kNightLightWhite=120 (120/255=~47%,
+// nearest 10% step) — chosen so this new setting doesn't itself change
+// what the night light looked like the moment it was introduced.
+int nightlightIntensityPercent = 50;
+// Default exactly reproduces the pre-existing hand-calibrated
+// frontlight color (white=20/red=17 of 255) — see
+// kFrontlightMaxWhite/kFrontlightMaxRed in Light.cpp — so this new
+// setting doesn't itself change how the frontlight looks by default.
+int frontlightIntensityPercent = 10;
 int utcOffsetHours = 1; // matches the old hardcoded Europe/Brussels winter-time default
 
 // English labels, matching the Figma design and the rest of this
@@ -23,23 +34,33 @@ int utcOffsetHours = 1; // matches the old hardcoded Europe/Brussels winter-time
 // this design's label column is fixed-width.
 const SettingItem kItems[] = {
     // Alarm
-    {"Snooze duration", SettingCategory::Alarm, SettingType::FunctionalInt, 1, 30, 1, "min", false, false},
-    {"Auto-off", SettingCategory::Alarm, SettingType::FunctionalInt, 1, 60, 1, "min", false, false},
+    {"Snooze duration", SettingCategory::Alarm, SettingType::FunctionalInt, 1, 30, 1, "min", false, false, false},
+    {"Auto-off", SettingCategory::Alarm, SettingType::FunctionalInt, 1, 60, 1, "min", false, false, false},
     // Sound (own tab, added 2026-08-01 — was split across Alarm/System before)
     // Minimum 10, not 0 — matches Sound.cpp's kFadeInMinVolumePercent
     // (the quietest setting that's actually audible through this amp);
     // keep the two in sync if either ever changes.
-    {"Volume", SettingCategory::Sound, SettingType::FunctionalInt, 10, 100, 10, "%", false, false},
-    {"Fade-in", SettingCategory::Sound, SettingType::FunctionalInt, 0, 180, 30, "sec", false, false},
-    {"Sound", SettingCategory::Sound, SettingType::SoundChoice, 0, 0, 0, "", false, false},
-    {"Upload sound", SettingCategory::Sound, SettingType::Action, 0, 0, 0, "", false, false},
-    // Light (wake-up light, wired up 2026-08-05 — was 3 Placeholders before)
-    {"Light on/off", SettingCategory::Light, SettingType::FunctionalInt, 0, 1, 1, "", false, true},
-    {"Intensity", SettingCategory::Light, SettingType::FunctionalInt, 0, 100, 5, "%", false, false},
-    {"Duration", SettingCategory::Light, SettingType::FunctionalInt, 0, 60, 5, "min", false, false},
+    {"Volume", SettingCategory::Sound, SettingType::FunctionalInt, 10, 100, 10, "%", false, false, false},
+    {"Fade-in", SettingCategory::Sound, SettingType::FunctionalInt, 0, 180, 30, "sec", false, false, false},
+    {"Sound", SettingCategory::Sound, SettingType::SoundChoice, 0, 0, 0, "", false, false, false},
+    {"Upload sound", SettingCategory::Sound, SettingType::Action, 0, 0, 0, "", false, false, false},
+    // Light (wake-up light, wired up 2026-08-05 — was 3 Placeholders
+    // before; the separate "Light on/off" item was folded into
+    // Intensity's own "Off" state at 0% and removed, per explicit
+    // request — see getLightEnabled()).
+    {"Wake-up", SettingCategory::Light, SettingType::FunctionalInt, 0, 100, 10, "%", false, false, true},
+    {"Duration", SettingCategory::Light, SettingType::FunctionalInt, 0, 60, 5, "min", false, false, false},
+    // Manual states (EXIT long-press / EXIT short-press), each with a
+    // live LED preview while being edited — see isEditingNightlightIntensity()/
+    // isEditingFrontlightIntensity() in Light.cpp. Minimum 10, not 0,
+    // for both — below that the brightness/calibrated color isn't
+    // actually visible (same reasoning as Volume's own 10% floor
+    // above), so neither has an "Off" state.
+    {"Nightlight", SettingCategory::Light, SettingType::FunctionalInt, 10, 100, 10, "%", false, false, false},
+    {"Frontlight", SettingCategory::Light, SettingType::FunctionalInt, 10, 100, 10, "%", false, false, false},
     // System
-    {"Timezone", SettingCategory::System, SettingType::FunctionalInt, -12, 12, 1, "", true, false},
-    {"WiFi", SettingCategory::System, SettingType::Action, 0, 0, 0, "", false, false},
+    {"Timezone", SettingCategory::System, SettingType::FunctionalInt, -12, 12, 1, "", true, false, false},
+    {"WiFi", SettingCategory::System, SettingType::Action, 0, 0, 0, "", false, false, false},
 };
 constexpr int kItemCount = sizeof(kItems) / sizeof(kItems[0]);
 
@@ -54,10 +75,11 @@ int *valueForIndex(int index) {
   if (index == 1) return &autoOffMinutes;         // Alarm auto-off instellen
   if (index == 2) return &volumePercent;          // Volume
   if (index == 3) return &fadeInSeconds;          // Fade-in
-  if (index == 6) return &lightEnabled;           // Light on/off
-  if (index == 7) return &lightIntensityPercent;  // Intensity
-  if (index == 8) return &lightDurationMinutes;   // Duration
-  if (index == 9) return &utcOffsetHours;         // Tijdzone instellen
+  if (index == 6) return &lightIntensityPercent;       // Wake-up
+  if (index == 7) return &lightDurationMinutes;        // Duration
+  if (index == 8) return &nightlightIntensityPercent;  // Nightlight
+  if (index == 9) return &frontlightIntensityPercent;  // Frontlight
+  if (index == 10) return &utcOffsetHours;             // Tijdzone instellen
   return nullptr;
 }
 
@@ -66,9 +88,10 @@ void persist() {
   prefs.putUChar("autoOffMin", autoOffMinutes);
   prefs.putUChar("volumePct", volumePercent);
   prefs.putUChar("fadeInSec", fadeInSeconds);
-  prefs.putUChar("lightOn", lightEnabled);
   prefs.putUChar("lightPct", lightIntensityPercent);
   prefs.putUChar("lightMin", lightDurationMinutes);
+  prefs.putUChar("nightPct", nightlightIntensityPercent);
+  prefs.putUChar("frontPct", frontlightIntensityPercent);
   // Signed: unlike the durations/volume above, this can be negative.
   prefs.putChar("utcOffset", (int8_t)utcOffsetHours);
 }
@@ -139,9 +162,24 @@ void initSettingsMenu() {
   volumePercent = prefs.getUChar("volumePct", 70);
   if (volumePercent < 10) volumePercent = 10; // migrate a pre-existing value below the new minimum
   fadeInSeconds = prefs.getUChar("fadeInSec", 0);
-  lightEnabled = prefs.getUChar("lightOn", 0);
-  lightIntensityPercent = prefs.getUChar("lightPct", 70);
+  lightIntensityPercent = prefs.getUChar("lightPct", 0);
+  // Migrate a pre-existing value that isn't a multiple of the new 10%
+  // step (the old step was 5%) down to the nearest one below it — the
+  // old separate "lightOn" on/off key is no longer read at all: if it
+  // was on, lightIntensityPercent is already the nonzero value that
+  // controlled brightness, so getLightEnabled() (which now just checks
+  // lightIntensityPercent > 0) stays consistent with the old combined
+  // behavior; if it was off, this can't distinguish that from "on at a
+  // low intensity," but there is exactly one device running this code
+  // and it was already on at the time of this change.
+  lightIntensityPercent = (lightIntensityPercent / 10) * 10;
   lightDurationMinutes = prefs.getUChar("lightMin", 20);
+  nightlightIntensityPercent = prefs.getUChar("nightPct", 50);
+  nightlightIntensityPercent = (nightlightIntensityPercent / 10) * 10; // align to the 10% step, same reasoning as above
+  if (nightlightIntensityPercent < 10) nightlightIntensityPercent = 10; // migrate a pre-existing value below the new minimum
+  frontlightIntensityPercent = prefs.getUChar("frontPct", 10);
+  frontlightIntensityPercent = (frontlightIntensityPercent / 10) * 10;
+  if (frontlightIntensityPercent < 10) frontlightIntensityPercent = 10; // migrate a pre-existing value below the new minimum
   utcOffsetHours = prefs.getChar("utcOffset", 1);
   selectedSoundFile = prefs.getString("soundFile", "");
 }
@@ -188,8 +226,10 @@ void settingsAdjustDraft(int deltaSteps) {
   const SettingItem &item = kItems[selectedIndex];
   if (item.type == SettingType::SoundChoice) {
     // Wraps like a picker/carousel rather than clamping like a plain
-    // numeric value — deltaSteps is always ±1 from main.cpp, so a
-    // simple wrapped modulo is enough (no need to handle larger steps).
+    // numeric value — the wrapped modulo below is correct for any
+    // deltaSteps magnitude (main.cpp can now pass more than ±1 at once
+    // if several encoder detents piled up between two polls), no
+    // special-casing needed.
     draftValue = ((draftValue + deltaSteps) % soundChoiceCount + soundChoiceCount) % soundChoiceCount;
     return;
   }
@@ -222,11 +262,27 @@ int getVolumePercent() { return volumePercent; }
 
 int getFadeInSeconds() { return fadeInSeconds; }
 
-bool getLightEnabled() { return lightEnabled != 0; }
+bool getLightEnabled() { return lightIntensityPercent > 0; }
 
 int getLightIntensityPercent() { return lightIntensityPercent; }
 
 int getLightDurationMinutes() { return lightDurationMinutes; }
+
+int getNightlightIntensityPercent() { return nightlightIntensityPercent; }
+
+int getFrontlightIntensityPercent() { return frontlightIntensityPercent; }
+
+bool isEditingLightIntensity() { return editing && valueForIndex(selectedIndex) == &lightIntensityPercent; }
+
+int getLightIntensityPreviewPercent() { return draftValue; }
+
+bool isEditingNightlightIntensity() { return editing && valueForIndex(selectedIndex) == &nightlightIntensityPercent; }
+
+int getNightlightIntensityPreviewPercent() { return draftValue; }
+
+bool isEditingFrontlightIntensity() { return editing && valueForIndex(selectedIndex) == &frontlightIntensityPercent; }
+
+int getFrontlightIntensityPreviewPercent() { return draftValue; }
 
 int getUtcOffsetHours() { return utcOffsetHours; }
 

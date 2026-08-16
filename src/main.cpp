@@ -132,8 +132,17 @@ void dismissAlarm(const struct tm &now) {
   // up to ~2s, so relying on it left the tone audibly playing for the
   // whole refresh instead of cutting off immediately on dismissal.
   updateAlarmSound(false);
-  stopWakeupLight(); // same reasoning — don't leave it lit (or the ramp mid-way) past dismissal
   drawFullClockFace(now, getAlarm().hour, getAlarm().minute, getAlarm().enabled);
+  // Called *after* drawFullClockFace(), unlike updateAlarmSound() above
+  // — opposite reasoning: stopWakeupLight() starts a 1s fade-out that
+  // only actually animates once loop() is free to call updateLight()
+  // again, so starting it before the ~2s blocking refresh would just
+  // burn through the whole fade window unseen (confirmed live: the
+  // light appeared to cut instantly, since by the time loop() resumed
+  // the 1s window had already fully elapsed during the refresh).
+  // Calling it here instead means the light stays at full brightness
+  // through the refresh, then visibly fades over the following second.
+  stopWakeupLight();
   lastDrawnMinute = now.tm_min;
   lastDrawnWifiConnected = isWifiConnected();
   lastFullRefreshMillis = millis();

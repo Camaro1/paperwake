@@ -31,6 +31,7 @@ struct SettingItem {
   const char *unit;             // e.g. "min"; "" for the timezone item
   bool showSign;                // true shows "UTC+1"/"UTC-5" instead of "9 min"
   bool onOffStyle;              // true shows "On"/"Off" instead of "1 "/"0 " (a 0-1 FunctionalInt)
+  bool zeroIsOff;                // true shows "Off" instead of "0 %"/"0 min" specifically at value 0, "N %"/"N min" otherwise
 };
 
 void initSettingsMenu();
@@ -63,14 +64,41 @@ int getUtcOffsetHours();
 // means no fade-in, full volume immediately. See Sound.cpp.
 int getFadeInSeconds();
 
-// Wake-up light (Light.cpp): master enable for the automatic
-// before-alarm ramp, its max brightness (0-100%), and how many minutes
-// before the alarm time the ramp starts. Independent of the manual
-// night-light toggle (EXIT long-press) and the frontlight (EXIT short
-// press), which aren't settings-menu-configurable.
+// Wake-up light (Light.cpp): max brightness (0-100%, in 10% steps) of
+// the automatic before-alarm ramp, and how many minutes before the
+// alarm time it starts. No separate on/off item — Intensity at 0
+// ("Off") *is* the disabled state (getLightEnabled() below derives
+// from exactly that), removed as a distinct setting per explicit
+// request to fold the two into one.
 bool getLightEnabled();
 int getLightIntensityPercent();
 int getLightDurationMinutes();
+
+// Manual night light (Light.cpp, EXIT long-press toggle): brightness
+// (10-100%, in 10% steps — no 0%/"Off", anything dimmer than 10% isn't
+// actually visible) it fades to when switched on.
+int getNightlightIntensityPercent();
+
+// Manual frontlight (Light.cpp, EXIT short-press trigger): brightness
+// (10-100%, in 10% steps — no 0%/"Off", anything dimmer than 10% isn't
+// actually visible) of its calibrated warm-white+red color, where 100%
+// is defined so that 10% (its minimum) reproduces the original
+// hand-calibrated values exactly (white=20, red=17 of 255) — see
+// Light.cpp's kFrontlightMaxWhite/kFrontlightMaxRed.
+int getFrontlightIntensityPercent();
+
+// True while the Settings menu is actively editing the given item
+// specifically (not just selected, not any other item) — lets
+// Light.cpp show a live LED preview of the value being dialed in,
+// before it's committed. One pair per intensity item; the preview
+// getter is only valid while its matching isEditingX() is true, same
+// 0-100/10%-step range as the matching committed getter above.
+bool isEditingLightIntensity();
+int getLightIntensityPreviewPercent();
+bool isEditingNightlightIntensity();
+int getNightlightIntensityPreviewPercent();
+bool isEditingFrontlightIntensity();
+int getFrontlightIntensityPreviewPercent();
 
 // The "Sound" (SoundChoice) item's persisted selection: "" means the
 // generated-tone fallback ("Tone"), otherwise a filename under
