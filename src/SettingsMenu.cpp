@@ -97,11 +97,16 @@ void persist() {
 }
 
 // "Sound" (SoundChoice) support — index 0 is always the virtual "Tone"
-// entry (generated-tone fallback, no file); indices 1.. mirror
+// entry (generated-tone fallback, no file); indices 1..kBuiltinSoundCount
+// are the built-in embedded ambient loops (Birds/Brook/Ocean/Rain, see
+// Sound.cpp's isBuiltinSoundName()/startBuiltinSoundPlayback() — always
+// available, no SD card needed, same as Tone); indices after that mirror
 // whatever is currently in /sounds/ on the SD card, snapshotted once
 // per edit session (settingsBeginEdit()) so browsing is stable even if
 // the SD directory changes mid-edit via the web upload portal.
-constexpr int kMaxSoundChoices = 33; // "Tone" + up to 32 uploaded files
+constexpr const char *kBuiltinSoundNames[] = {"Birds", "Brook", "Ocean", "Rain"};
+constexpr int kBuiltinSoundCount = 4;
+constexpr int kMaxSoundChoices = 37; // "Tone" + 4 built-in + up to 32 uploaded files
 constexpr int kSoundLabelMaxChars = 16; // display cap for the settings row's value column (name only, pill-internal)
 
 String soundChoiceFiles[kMaxSoundChoices]; // [0] unused (Tone has no filename)
@@ -131,6 +136,10 @@ const char *soundCounterText(int index, int count) {
 
 void refreshSoundChoiceList() {
   soundChoiceCount = 1;
+  for (int i = 0; i < kBuiltinSoundCount; i++) {
+    soundChoiceFiles[soundChoiceCount] = String(kBuiltinSoundNames[i]);
+    soundChoiceCount++;
+  }
   // Locked (SdCard.h): Sound.cpp's background audio-preload task can
   // touch the SD card at any time nothing is ringing — same time this
   // function can run from a Settings-menu interaction — so the two

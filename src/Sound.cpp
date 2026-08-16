@@ -12,6 +12,7 @@
 #include <freertos/task.h>
 #include <math.h>
 
+#include "BuiltinSounds.h"
 #include "FallbackTone.h"
 #include "PinConfig.h"
 #include "SdCard.h"
@@ -78,6 +79,73 @@ bool soundInitialized = false;
 // (any blocking display call starves audio feeding) this only mitigates.
 AudioOutputI2S audioOut(0, AudioOutputI2S::EXTERNAL_I2S, 32);
 
+// Sample rate all 4 built-in sound loops were recorded at (see
+// tools/gen_builtin_sound_loops.py's TARGET_SR) — matches
+// BuiltinSounds.h's raw PCM data, handed to AudioGeneratorPCMLoop
+// unchanged.
+constexpr int kBuiltinSoundSampleRate = 16000;
+
+// Plays a mono 16-bit PCM buffer (read directly from flash — a
+// BuiltinSounds.h array, reinterpreted as int16_t; ESP32 is
+// little-endian, same as the WAV data it was generated from, so this
+// is a safe direct read, no copy needed) on an endless loop, wrapping
+// straight from the last sample back to the first with no gap and no
+// restart — unlike AudioGeneratorMP3/WAV, loop() never returns false
+// (there is no "end of clip" from the caller's perspective), so
+// audioTaskFn()'s usual EOF-restart logic never fires for this
+// generator. This is what actually makes the built-in ambient loops
+// (Birds/Brook/Ocean/Rain) gapless: their *content* was already
+// engineered to loop seamlessly (tools/gen_builtin_sound_loops.py's
+// crossfade splice), but two earlier approaches each reintroduced a
+// gap of their own, both confirmed live — (1) tearing down and
+// recreating an AudioGeneratorMP3 every ~11s to replay it (fixed by
+// this class existing at all), then (2) even with this class, MP3
+// itself turned out to be the remaining problem: encoding/decoding
+// through MP3 (a block codec, 1152 samples/frame) pads the stream with
+// encoder/decoder delay, shifting the precisely-aligned crossfade seam
+// by a measured ~1,825 samples. Storing raw PCM instead (no codec
+// round-trip at all) removes that source of imprecision too.
+class AudioGeneratorPCMLoop : public AudioGenerator {
+ public:
+  bool begin(const int16_t *samplesIn, size_t sampleCountIn, int sampleRate, AudioOutput *out) {
+    if (!samplesIn || sampleCountIn == 0 || !out) return false;
+    samples = samplesIn;
+    sampleCount = sampleCountIn;
+    pos = 0;
+    output = out;
+    output->SetRate(sampleRate);
+    output->SetBitsPerSample(16);
+    output->SetChannels(1);
+    if (!output->begin()) return false;
+    running = true;
+    return true;
+  }
+  bool loop() override {
+    if (!running) return false;
+    int16_t sample[2];
+    while (running) {
+      sample[AudioOutput::LEFTCHANNEL] = samples[pos];
+      sample[AudioOutput::RIGHTCHANNEL] = 0;
+      if (!output->ConsumeSample(sample)) break; // I2S momentarily full — retry next call, not an error
+      pos++;
+      if (pos >= sampleCount) pos = 0; // the seamless wraparound this class exists for
+    }
+    return true;
+  }
+  bool stop() override {
+    if (!running) return true;
+    running = false;
+    output->stop();
+    return true;
+  }
+  bool isRunning() override { return running; }
+
+ private:
+  const int16_t *samples = nullptr;
+  size_t sampleCount = 0;
+  size_t pos = 0;
+};
+
 // AudioFileSource base pointer — holds either an AudioFileSourceSD
 // (uploaded /sounds/<file>) or an AudioFileSourcePROGMEM (the embedded
 // kFallbackToneMp3 clip below), depending on which session is active.
@@ -89,9 +157,16 @@ AudioFileSource *fileSource = nullptr;
 AudioFileSourceBuffer *bufferedSource = nullptr;
 AudioGeneratorWAV *wavGenerator = nullptr;
 AudioGeneratorMP3 *mp3Generator = nullptr;
+AudioGeneratorPCMLoop *pcmLoopGenerator = nullptr; // built-in sounds only, see startBuiltinSoundPlayback()
 AudioGenerator *activeGenerator = nullptr; // points at whichever of the above is in use, or null when not playing
 bool activeIsMp3 = false;
-String activeFilePath; // "/sounds/<file>" currently playing, or "" (embedded fallback clip)
+String activeFilePath; // "/sounds/<file>" currently playing, or "" (embedded clip — Tone or a built-in sound)
+// Which built-in embedded sound (Birds/Brook/Ocean/Rain) is currently
+// playing, or "" if none — distinguishes that case from the true Tone
+// fallback, which also leaves activeFilePath empty. Purely informational
+// (activeSourceLabel() below) now that AudioGeneratorPCMLoop makes the
+// EOF-restart path below unreachable for built-in sounds.
+String activeBuiltinSound;
 
 // Written by updateAlarmSound() on the main/loop() task, read by
 // audioTaskFn() on its own dedicated task/core — the only state shared
@@ -144,11 +219,21 @@ void teardownFilePlayback() {
   wavGenerator = nullptr;
   delete mp3Generator;
   mp3Generator = nullptr;
+  delete pcmLoopGenerator; // the sample data itself lives in flash (BuiltinSounds.h), nothing else to free
+  pcmLoopGenerator = nullptr;
   delete bufferedSource;
   bufferedSource = nullptr;
   delete fileSource;
   fileSource = nullptr;
   activeGenerator = nullptr;
+}
+
+// For log lines only — describes whichever of the three sources
+// (SD file / built-in embedded loop / true Tone fallback) is active.
+const char *activeSourceLabel() {
+  if (activeFilePath.length()) return activeFilePath.c_str();
+  if (activeBuiltinSound.length()) return activeBuiltinSound.c_str();
+  return "embedded-tone";
 }
 
 // (Re)starts playback of `path` from the beginning. Used both for the
@@ -187,18 +272,12 @@ bool startFilePlayback(const char *path, bool isMp3) {
   return ok;
 }
 
-// (Re)starts playback of the embedded fallback clip (kFallbackToneMp3,
-// see include/FallbackTone.h — generated from assets/airbus.mp3 by
-// tools/gen_fallback_tone.py). Used whenever the "Sound" setting is
-// "Tone", or the selected SD file is missing/fails to open — replaces
-// the earlier hand-generated square/sine-wave tone, which crackled
-// audibly through the amp even after several rounds of tuning; a short
-// real audio clip has no such artifact and, being embedded in flash
-// rather than read from SD, keeps the same "always available, no SD
-// card required" guarantee the generated tone used to provide.
-bool startFallbackTonePlayback() {
+// (Re)starts playback of an embedded (flash-resident, PROGMEM) MP3
+// clip — used for both the fallback tone and the built-in ambient
+// loops below. `label` is only for the timing log line.
+bool startEmbeddedPlayback(const uint8_t *data, uint32_t len, const char *label) {
   unsigned long t0 = millis();
-  fileSource = new AudioFileSourcePROGMEM(kFallbackToneMp3, kFallbackToneMp3Len);
+  fileSource = new AudioFileSourcePROGMEM(data, len);
   unsigned long t1 = millis();
   bufferedSource = new AudioFileSourceBuffer(fileSource, kFileBufferBytes);
   unsigned long t2 = millis();
@@ -208,9 +287,61 @@ bool startFallbackTonePlayback() {
   unsigned long t3 = millis();
   bool ok = activeGenerator->begin(bufferedSource, &audioOut);
   unsigned long t4 = millis();
-  Serial.printf(
-      "[Sound] startFallbackTonePlayback timing: source=%lums buffer=%lums newGen=%lums begin=%lums (ok=%d)\n",
-      t1 - t0, t2 - t1, t3 - t2, t4 - t3, ok);
+  Serial.printf("[Sound] startEmbeddedPlayback(%s) timing: source=%lums buffer=%lums newGen=%lums begin=%lums (ok=%d)\n",
+                label, t1 - t0, t2 - t1, t3 - t2, t4 - t3, ok);
+  if (!ok) teardownFilePlayback();
+  return ok;
+}
+
+// Plays the embedded fallback clip (kFallbackToneMp3, see
+// include/FallbackTone.h — generated from assets/airbus.mp3 by
+// tools/gen_fallback_tone.py). Used whenever the "Sound" setting is
+// "Tone", or the selected SD file is missing/fails to open — replaces
+// the earlier hand-generated square/sine-wave tone, which crackled
+// audibly through the amp even after several rounds of tuning; a short
+// real audio clip has no such artifact and, being embedded in flash
+// rather than read from SD, keeps the same "always available, no SD
+// card required" guarantee the generated tone used to provide.
+bool startFallbackTonePlayback() { return startEmbeddedPlayback(kFallbackToneMp3, kFallbackToneMp3Len, "Tone"); }
+
+bool isBuiltinSoundName(const String &name) {
+  return name == "Birds" || name == "Brook" || name == "Ocean" || name == "Rain";
+}
+
+// The 4 built-in ambient loops (Birds/Brook/Ocean/Rain) — same
+// "always available, no SD card required" reasoning as the fallback
+// tone above, plus each is pre-processed (see
+// tools/gen_builtin_sound_loops.py) into a seamlessly-loopable clip and
+// embedded as raw PCM (BuiltinSounds.h, not MP3 — see that generator
+// script's docstring for why), played back via AudioGeneratorPCMLoop
+// directly from flash, no decode step needed at all. Checked *before*
+// the SD-file lookup in loadSelectedSound() below, by exact name match
+// against getSelectedSoundFile() — "Birds" etc. are synthetic entries
+// in the Sound picker, not real SD filenames (see SettingsMenu.cpp's
+// refreshSoundChoiceList()).
+bool startBuiltinSoundPlayback(const String &name) {
+  const uint8_t *pcmBytes = nullptr;
+  uint32_t sampleCount = 0;
+  if (name == "Birds") {
+    pcmBytes = kBirdsPcm;
+    sampleCount = kBirdsSampleCount;
+  } else if (name == "Brook") {
+    pcmBytes = kBrookPcm;
+    sampleCount = kBrookSampleCount;
+  } else if (name == "Ocean") {
+    pcmBytes = kOceanPcm;
+    sampleCount = kOceanSampleCount;
+  } else if (name == "Rain") {
+    pcmBytes = kRainPcm;
+    sampleCount = kRainSampleCount;
+  } else {
+    return false;
+  }
+  pcmLoopGenerator = new AudioGeneratorPCMLoop();
+  activeGenerator = pcmLoopGenerator;
+  bool ok = pcmLoopGenerator->begin(reinterpret_cast<const int16_t *>(pcmBytes), sampleCount, kBuiltinSoundSampleRate,
+                                     &audioOut);
+  Serial.printf("[Sound] startBuiltinSoundPlayback(%s) ok=%d\n", name.c_str(), ok);
   if (!ok) teardownFilePlayback();
   return ok;
 }
@@ -281,10 +412,25 @@ void primeAudioBuffer() {
 void loadSelectedSound() {
   sdLock();
   activeFilePath = "";
+  activeBuiltinSound = "";
   // getSelectedSoundFile() is just a bare filename under /sounds/ (see
   // SettingsMenu.h) — "" means the user picked "Tone", i.e. the
-  // embedded fallback clip below.
+  // embedded fallback clip below. A handful of exact names (Birds/
+  // Brook/Ocean/Rain) are synthetic entries meaning one of the
+  // built-in embedded ambient loops instead — checked first, before
+  // ever touching the SD card, same as "Tone".
   String selected = getSelectedSoundFile();
+  if (isBuiltinSoundName(selected)) {
+    if (startBuiltinSoundPlayback(selected)) {
+      activeBuiltinSound = selected;
+    } else {
+      Serial.println("[Sound] Failed to start built-in sound — falling back to embedded tone clip");
+      startFallbackTonePlayback();
+    }
+    primeAudioBuffer();
+    sdUnlock();
+    return;
+  }
   bool isMp3 = false;
   if (selected.length()) {
     String candidatePath = "/sounds/" + selected;
@@ -421,7 +567,7 @@ void audioTaskFn(void *) {
         loadSelectedSound();
         preloaded = true;
         Serial.printf("[Sound] preloaded (source=%s)\n",
-                      activeFilePath.length() ? activeFilePath.c_str() : "embedded-tone");
+                      activeSourceLabel());
       }
 
       vTaskDelay(pdMS_TO_TICKS(20)); // nothing urgent to do — no need to poll tightly while idle
@@ -459,7 +605,7 @@ void audioTaskFn(void *) {
       }
       audioAudible.store(true, std::memory_order_relaxed);
       Serial.printf("[Sound] playback session started at %lu (source=%s)\n", millis(),
-                    activeFilePath.length() ? activeFilePath.c_str() : "embedded-tone");
+                    activeSourceLabel());
     }
     wasPlaying = true;
 
@@ -488,10 +634,18 @@ void audioTaskFn(void *) {
       // `running`), but checking loop()'s return value directly is
       // correct for both either way.
       if (!activeGenerator->loop()) {
-        // Reached the end of the clip — restart it so the alarm keeps
-        // sounding for the whole ringing session, not just once. An
-        // empty activeFilePath means the embedded fallback clip was
-        // playing (not an SD file), so restart that instead.
+        // Reached the end of the clip — restart it so it keeps
+        // sounding for the whole ringing session, not just once. Only
+        // SD files and the true Tone fallback ever reach this branch —
+        // built-in sounds (AudioGeneratorPCMLoop) never do, since their
+        // loop() never returns false in the first place (see its
+        // comment): the seamless repeat happens *inside* that
+        // generator via ring-buffer wraparound, with no restart at
+        // all, which is what actually made the built-in loops gapless
+        // (their audio content was already seamless — see
+        // tools/gen_builtin_sound_loops.py — but recreating the
+        // decoder here every ~11s reintroduced an audible pause of its
+        // own, reported live, before AudioGeneratorPCMLoop existed).
         String path = activeFilePath;
         bool isMp3 = activeIsMp3;
         bool wasFallback = !path.length();
