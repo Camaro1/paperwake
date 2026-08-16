@@ -209,14 +209,15 @@ uint8_t nightLightBrightness() {
   uint8_t target = (uint8_t)(getNightlightIntensityPercent() / 100.0f * 255.0f);
   uint8_t from = nightLightOn ? 0 : target;
   uint8_t to = nightLightOn ? target : 0;
-  // Fade-in (toward on) is disabled outright — always instant —
-  // explicit request. Fade-out (toward off) stays, but only above the
-  // visibility threshold below (same reasoning as the frontlight's own
-  // threshold above: a fade that dim reads as a glitch, not a
-  // transition).
-  if (nightLightOn) return to;
-  bool fadingOut = !nightLightOn;
-  if (fadingOut && getNightlightIntensityPercent() < 30) return to;
+  // Below a visibility threshold, skip the fade entirely — in *both*
+  // directions, symmetrically — and cut straight to the target: a
+  // fade that dim reads as a glitch, not a transition, same reasoning
+  // as the frontlight's own threshold above. (An earlier version
+  // disabled fade-in unconditionally regardless of intensity, which
+  // wasn't quite right — corrected per explicit feedback: fade-in
+  // should follow the same threshold fade-out already does, not be
+  // permanently instant.)
+  if (getNightlightIntensityPercent() < 30) return to;
   if (elapsed >= kNightLightFadeMs) return to;
   float fraction = (float)elapsed / (float)kNightLightFadeMs;
   return (uint8_t)(from + (to - from) * fraction);
