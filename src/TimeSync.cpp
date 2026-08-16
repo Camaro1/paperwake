@@ -43,6 +43,14 @@ bool connectWifi(unsigned long timeoutMs) {
   String password = prefs.getString("wifiPass", WIFI_PASSWORD);
 
   WiFi.mode(WIFI_STA);
+  // Clears any lingering state from a previous attempt (this boot's or
+  // a prior retry's) before starting a fresh one — a well-known
+  // mitigation for the ESP32 WiFi driver's intermittent connect
+  // failures (measured live: ~40-50% of boots failed to connect within
+  // kWifiConnectTimeoutMs, with no other distinguishing factor in the
+  // log between a boot that succeeded and one that didn't).
+  WiFi.disconnect(true);
+  delay(100);
   WiFi.begin(ssid.c_str(), password.c_str());
 
   unsigned long start = millis();

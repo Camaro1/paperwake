@@ -173,6 +173,18 @@ void setup() {
   initControls();
   initAlarmSettings();
   initSettingsMenu();
+  // Before initSdCard()/initSound(): initSound() starts the audio task
+  // on core 1 (same core setup()/loop() run on), which begins
+  // background-preloading the selected sound almost immediately,
+  // including a real decode warm-up (primeAudioBuffer()) — measured
+  // live to intermittently disrupt beginWifiAndTime()'s own blocking,
+  // timing-sensitive connect attempt right below when both compete for
+  // the same core at boot (device got stuck in AP-provisioning mode).
+  // WiFi connecting first, before the audio task exists at all,
+  // avoids that contention entirely — delaying when the background
+  // preload starts by a few seconds doesn't matter in practice, it
+  // just needs to finish sometime before the first alarm.
+  beginWifiAndTime();
   // Before initSound(): the audio task it starts begins background-
   // preloading the selected sound almost immediately (see Sound.h),
   // which needs the SD card already mounted — otherwise that very
@@ -181,7 +193,6 @@ void setup() {
   initSdCard();
   initSound();
   initLight();
-  beginWifiAndTime();
 
   struct tm now;
   if (getCurrentTime(now)) {
