@@ -301,6 +301,19 @@ void updateLight(const struct tm &now, bool ringing, bool frontlightKeepAlive) {
     float previewFrac = getFrontlightIntensityPreviewPercent() / 100.0f;
     frontlightColor = RgbwColor((uint8_t)(kFrontlightMaxRed * previewFrac), 0, 0,
                                  (uint8_t)(kFrontlightMaxWhite * previewFrac));
+  } else if (ringing) {
+    // Full "on" for the whole ringing session, through any number of
+    // snoozes (mode stays Mode::RINGING the whole time — see
+    // main.cpp's isSnoozing comment — so `ringing` alone already covers
+    // that), until dismissed. Explicit request: the frontlight should
+    // always be lit while the alarm is going off, independent of
+    // whether/when it was last manually triggered. Ignores
+    // frontlightHoldUntilMs entirely on purpose, same as the
+    // wake-up-light segment's own ringing branch below — whatever timer
+    // state it's in resumes normally once ringing ends.
+    float frontlightIntensityFrac = getFrontlightIntensityPercent() / 100.0f;
+    frontlightColor = RgbwColor((uint8_t)(kFrontlightMaxRed * frontlightIntensityFrac), 0, 0,
+                                 (uint8_t)(kFrontlightMaxWhite * frontlightIntensityFrac));
   } else {
     float frontlightFrac = frontlightFraction();
     float frontlightIntensityFrac = getFrontlightIntensityPercent() / 100.0f;
