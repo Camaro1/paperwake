@@ -32,6 +32,7 @@ struct SettingItem {
   bool showSign;                // true shows "UTC+1"/"UTC-5" instead of "9 min"
   bool onOffStyle;              // true shows "On"/"Off" instead of "1 "/"0 " (a 0-1 FunctionalInt)
   bool zeroIsOff;                // true shows "Off" instead of "0 %"/"0 min" specifically at value 0, "N %"/"N min" otherwise
+  bool autoManualStyle;          // true shows "Auto"/"Manual" instead of "1 "/"0 " (a 0-1 FunctionalInt)
 };
 
 void initSettingsMenu();
@@ -86,6 +87,13 @@ int getNightlightIntensityPercent();
 // hand-calibrated values exactly (white=20, red=17 of 255) — see
 // Light.cpp's kFrontlightMaxWhite/kFrontlightMaxRed.
 int getFrontlightIntensityPercent();
+
+// "Frontlight mode" (Settings, System tab): false = Auto (the
+// EXIT-short-press on-timer behavior above), true = Manual (Light.cpp's
+// triggerFrontlight() switches the frontlight fully on with no timer,
+// staying lit until the next alarm is dismissed — see
+// endFrontlightManualHold()).
+bool getFrontlightManualMode();
 
 // True while the Settings menu is actively editing the given item
 // specifically (not just selected, not any other item) — lets

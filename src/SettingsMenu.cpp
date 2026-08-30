@@ -28,39 +28,47 @@ int nightlightIntensityPercent = 50;
 // setting doesn't itself change how the frontlight looks by default.
 int frontlightIntensityPercent = 10;
 int utcOffsetHours = 1; // matches the old hardcoded Europe/Brussels winter-time default
+// 0 = Auto (the pre-existing on-timer behavior), 1 = Manual (frontlight
+// stays fully on from a short EXIT press until the next alarm dismiss).
+int frontlightManualMode = 0;
 
 // English labels, matching the Figma design and the rest of this
 // app's display text (the wake screen is English too) — short, since
 // this design's label column is fixed-width.
 const SettingItem kItems[] = {
     // Alarm
-    {"Snooze duration", SettingCategory::Alarm, SettingType::FunctionalInt, 1, 30, 1, "min", false, false, false},
-    {"Auto-off", SettingCategory::Alarm, SettingType::FunctionalInt, 1, 60, 1, "min", false, false, false},
+    {"Snooze duration", SettingCategory::Alarm, SettingType::FunctionalInt, 1, 30, 1, "min", false, false, false, false},
+    {"Auto-off", SettingCategory::Alarm, SettingType::FunctionalInt, 1, 60, 1, "min", false, false, false, false},
     // Sound (own tab, added 2026-08-01 — was split across Alarm/System before)
     // Minimum 10, not 0 — matches Sound.cpp's kFadeInMinVolumePercent
     // (the quietest setting that's actually audible through this amp);
     // keep the two in sync if either ever changes.
-    {"Volume", SettingCategory::Sound, SettingType::FunctionalInt, 10, 100, 10, "%", false, false, false},
-    {"Fade-in", SettingCategory::Sound, SettingType::FunctionalInt, 0, 180, 30, "sec", false, false, false},
-    {"Sound", SettingCategory::Sound, SettingType::SoundChoice, 0, 0, 0, "", false, false, false},
-    {"Upload sound", SettingCategory::Sound, SettingType::Action, 0, 0, 0, "", false, false, false},
+    {"Volume", SettingCategory::Sound, SettingType::FunctionalInt, 10, 100, 10, "%", false, false, false, false},
+    {"Fade-in", SettingCategory::Sound, SettingType::FunctionalInt, 0, 180, 30, "sec", false, false, false, false},
+    {"Sound", SettingCategory::Sound, SettingType::SoundChoice, 0, 0, 0, "", false, false, false, false},
+    {"Upload sound", SettingCategory::Sound, SettingType::Action, 0, 0, 0, "", false, false, false, false},
     // Light (wake-up light, wired up 2026-08-05 — was 3 Placeholders
     // before; the separate "Light on/off" item was folded into
     // Intensity's own "Off" state at 0% and removed, per explicit
     // request — see getLightEnabled()).
-    {"Wake-up", SettingCategory::Light, SettingType::FunctionalInt, 0, 100, 10, "%", false, false, true},
-    {"Duration", SettingCategory::Light, SettingType::FunctionalInt, 0, 60, 5, "min", false, false, false},
+    {"Wake-up", SettingCategory::Light, SettingType::FunctionalInt, 0, 100, 10, "%", false, false, true, false},
+    {"Duration", SettingCategory::Light, SettingType::FunctionalInt, 0, 60, 5, "min", false, false, false, false},
     // Manual states (EXIT long-press / EXIT short-press), each with a
     // live LED preview while being edited — see isEditingNightlightIntensity()/
     // isEditingFrontlightIntensity() in Light.cpp. Minimum 10, not 0,
     // for both — below that the brightness/calibrated color isn't
     // actually visible (same reasoning as Volume's own 10% floor
     // above), so neither has an "Off" state.
-    {"Nightlight", SettingCategory::Light, SettingType::FunctionalInt, 10, 100, 10, "%", false, false, false},
-    {"Frontlight", SettingCategory::Light, SettingType::FunctionalInt, 10, 100, 10, "%", false, false, false},
+    {"Nightlight", SettingCategory::Light, SettingType::FunctionalInt, 10, 100, 10, "%", false, false, false, false},
+    {"Frontlight", SettingCategory::Light, SettingType::FunctionalInt, 10, 100, 10, "%", false, false, false, false},
     // System
-    {"Timezone", SettingCategory::System, SettingType::FunctionalInt, -12, 12, 1, "", true, false, false},
-    {"WiFi", SettingCategory::System, SettingType::Action, 0, 0, 0, "", false, false, false},
+    {"Timezone", SettingCategory::System, SettingType::FunctionalInt, -12, 12, 1, "", true, false, false, false},
+    // Auto/Manual — see getFrontlightManualMode()/Light.cpp's
+    // triggerFrontlight(). A 0-1 FunctionalInt like the old "Light
+    // on/off" item used to be, styled via autoManualStyle instead of
+    // onOffStyle.
+    {"Frontlight mode", SettingCategory::System, SettingType::FunctionalInt, 0, 1, 1, "", false, false, false, true},
+    {"WiFi", SettingCategory::System, SettingType::Action, 0, 0, 0, "", false, false, false, false},
 };
 constexpr int kItemCount = sizeof(kItems) / sizeof(kItems[0]);
 
@@ -80,6 +88,7 @@ int *valueForIndex(int index) {
   if (index == 8) return &nightlightIntensityPercent;  // Nightlight
   if (index == 9) return &frontlightIntensityPercent;  // Frontlight
   if (index == 10) return &utcOffsetHours;             // Tijdzone instellen
+  if (index == 11) return &frontlightManualMode;       // Frontlight mode
   return nullptr;
 }
 
@@ -94,6 +103,7 @@ void persist() {
   prefs.putUChar("frontPct", frontlightIntensityPercent);
   // Signed: unlike the durations/volume above, this can be negative.
   prefs.putChar("utcOffset", (int8_t)utcOffsetHours);
+  prefs.putUChar("frontMode", frontlightManualMode);
 }
 
 // "Sound" (SoundChoice) support — index 0 is always the virtual "Tone"
@@ -190,6 +200,7 @@ void initSettingsMenu() {
   frontlightIntensityPercent = (frontlightIntensityPercent / 10) * 10;
   if (frontlightIntensityPercent < 10) frontlightIntensityPercent = 10; // migrate a pre-existing value below the new minimum
   utcOffsetHours = prefs.getChar("utcOffset", 1);
+  frontlightManualMode = prefs.getUChar("frontMode", 0);
   selectedSoundFile = prefs.getString("soundFile", "");
 }
 
@@ -294,6 +305,8 @@ bool isEditingFrontlightIntensity() { return editing && valueForIndex(selectedIn
 int getFrontlightIntensityPreviewPercent() { return draftValue; }
 
 int getUtcOffsetHours() { return utcOffsetHours; }
+
+bool getFrontlightManualMode() { return frontlightManualMode != 0; }
 
 String getSelectedSoundFile() { return selectedSoundFile; }
 

@@ -82,6 +82,12 @@ NeoPixelBusLg<NeoGrbwFeature, NeoWs2812xMethod> strip(kLedCount, LED_STRIP_DATA)
 // lets an active UI state hold the light on far longer than
 // kFrontlightOnMs while never resurrecting one that's already off.
 unsigned long frontlightHoldUntilMs = 0;
+// True while "Frontlight mode" (Settings, System tab) is Manual and a
+// short EXIT press has switched the frontlight fully on — stays true,
+// ignoring frontlightHoldUntilMs entirely, until endFrontlightManualHold()
+// is called (main.cpp's dismissAlarm()). Irrelevant in Auto mode, where
+// triggerFrontlight() never sets it.
+bool frontlightManualOn = false;
 bool nightLightOn = false;
 // millis() at the most recent toggleNightLight()/stopWakeupLight() —
 // underflowed on purpose so nightLightActive() reads false from boot
@@ -257,7 +263,19 @@ void initLight() {
   strip.Show();
 }
 
-void triggerFrontlight() { frontlightHoldUntilMs = millis() + kFrontlightOnMs; }
+void triggerFrontlight() {
+  if (getFrontlightManualMode()) {
+    frontlightManualOn = true;
+  } else {
+    frontlightHoldUntilMs = millis() + kFrontlightOnMs;
+  }
+}
+
+void endFrontlightManualHold() {
+  if (!frontlightManualOn) return;
+  frontlightManualOn = false;
+  frontlightHoldUntilMs = millis(); // frontlightFraction() starts its normal fade-out from here
+}
 
 void toggleNightLight() {
   nightLightOn = !nightLightOn;
@@ -311,6 +329,12 @@ void updateLight(const struct tm &now, bool ringing, bool frontlightKeepAlive) {
     // frontlightHoldUntilMs entirely on purpose, same as the
     // wake-up-light segment's own ringing branch below — whatever timer
     // state it's in resumes normally once ringing ends.
+    float frontlightIntensityFrac = getFrontlightIntensityPercent() / 100.0f;
+    frontlightColor = RgbwColor((uint8_t)(kFrontlightMaxRed * frontlightIntensityFrac), 0, 0,
+                                 (uint8_t)(kFrontlightMaxWhite * frontlightIntensityFrac));
+  } else if (frontlightManualOn) {
+    // Manual mode's hold — full "on", no timer, until
+    // endFrontlightManualHold() is called at the next dismiss.
     float frontlightIntensityFrac = getFrontlightIntensityPercent() / 100.0f;
     frontlightColor = RgbwColor((uint8_t)(kFrontlightMaxRed * frontlightIntensityFrac), 0, 0,
                                  (uint8_t)(kFrontlightMaxWhite * frontlightIntensityFrac));

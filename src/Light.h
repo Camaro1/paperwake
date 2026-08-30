@@ -24,10 +24,14 @@ void initLight();
 // see kFrontlightGraceMs in Light.cpp.
 void updateLight(const struct tm &now, bool ringing, bool frontlightKeepAlive);
 
-// EXIT short-press in Mode::CLOCK — (re)arms the frontlight segment at
-// full brightness for kFrontlightOnMs (restarts the window if already
-// lit), then fades out over kFrontlightFadeMs — unless
-// frontlightKeepAlive (see updateLight()) is holding it on for longer.
+// EXIT short-press in Mode::CLOCK. Behavior depends on the "Frontlight
+// mode" Settings item (System tab):
+// - Auto: (re)arms the frontlight segment at full brightness for
+//   kFrontlightOnMs (restarts the window if already lit), then fades
+//   out over kFrontlightFadeMs — unless frontlightKeepAlive (see
+//   updateLight()) is holding it on for longer.
+// - Manual: switches the frontlight segment fully on with no timer at
+//   all — it stays on until endFrontlightManualHold() is called.
 void triggerFrontlight();
 
 // EXIT long-press in Mode::CLOCK — toggles the wake-up-light segment
@@ -38,3 +42,12 @@ void toggleNightLight();
 // segment off, including clearing a manually-toggled night light, so a
 // dismissed alarm never leaves it lingering at some earlier state.
 void stopWakeupLight();
+
+// Called from main.cpp's dismissAlarm() — ends a manual-mode frontlight
+// hold (see triggerFrontlight()) if one is active, per explicit
+// request that "Manual" keeps the frontlight on until the next alarm
+// is dismissed. No-op if the frontlight isn't currently in a manual
+// hold (e.g. it's in Auto mode, or was never triggered). Starts the
+// normal kFrontlightFadeMs fade-out rather than cutting instantly, same
+// as every other light transition in this module.
+void endFrontlightManualHold();

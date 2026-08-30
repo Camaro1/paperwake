@@ -63,7 +63,15 @@ int lastDrawnMinute = -1;
 bool lastDrawnWifiConnected = true;
 unsigned long lastFullRefreshMillis = 0;
 unsigned long lastTimeTickMillis = 0;
-unsigned long ringingSessionStartMillis = 0; // for the auto-off timeout
+// For the auto-off timeout: ringingSessionStartMillis marks the start
+// of the *current* ringing segment (reset both when ringing first
+// starts and each time it resumes after a snooze), while
+// ringingAccumulatedMs holds the sum of all previous segments' elapsed
+// time. Together they measure time actually spent ringing, excluding
+// snooze pauses — a long snooze must not count toward auto-off, only
+// active ringing time should. Explicit request.
+unsigned long ringingSessionStartMillis = 0;
+unsigned long ringingAccumulatedMs = 0;
 
 // The alarm time is edited in place, next to the bell icon (bold text
 // while adjusting, partial refresh only) rather than via a separate
@@ -96,6 +104,7 @@ void enterRinging(const struct tm &now) {
   isSnoozing = false;
   snoozeCount = 0;
   ringingSessionStartMillis = millis();
+  ringingAccumulatedMs = 0;
   digitalWrite(POWER_LED, HIGH); // stand-in for sound until Fase 2 (I2S amp)
   // Started here, explicitly, before the full-screen draw below — that
   // draw blocks for ~2s (measured), and the generic once-per-loop()
@@ -143,6 +152,11 @@ void dismissAlarm(const struct tm &now) {
   // Calling it here instead means the light stays at full brightness
   // through the refresh, then visibly fades over the following second.
   stopWakeupLight();
+  // Ends a Manual-mode frontlight hold (see Light.h's triggerFrontlight()),
+  // if one was active — per explicit request that "Manual" keeps the
+  // frontlight on until the next alarm is dismissed. No-op otherwise
+  // (Auto mode, or the frontlight was never triggered).
+  endFrontlightManualHold();
   lastDrawnMinute = now.tm_min;
   lastDrawnWifiConnected = isWifiConnected();
   lastFullRefreshMillis = millis();
@@ -291,6 +305,9 @@ void loop() {
     if (menu) {
       dismissAlarm(now);
     } else if (exitPressed && !isSnoozing) {
+      // Bank the just-finished ringing segment before the snooze pause
+      // starts — see ringingAccumulatedMs's comment above.
+      ringingAccumulatedMs += millis() - ringingSessionStartMillis;
       snoozeAlarm(now);
       snoozeCount++;
       isSnoozing = true;
@@ -303,6 +320,7 @@ void loop() {
       if (checkAlarmTrigger(now)) {
         // Snooze interval elapsed: resume ringing, hide the ZZZ icons.
         isSnoozing = false;
+        ringingSessionStartMillis = millis(); // start a fresh ringing segment
         digitalWrite(POWER_LED, HIGH);
         updateWakeSnoozeIconsPartial(0);
       }
@@ -310,9 +328,18 @@ void loop() {
         updateWakeTimePartial(now);
         lastDrawnMinute = now.tm_min;
       }
-      unsigned long autoOffMs = (unsigned long)getAutoOffMinutes() * 60000UL;
-      if (millis() - ringingSessionStartMillis >= autoOffMs) {
-        dismissAlarm(now);
+      // Only counts down while actually ringing — a long snooze must
+      // not trigger auto-off on its own. Explicit request/bugfix: this
+      // used to measure time since the whole session started
+      // (including snooze pauses), so snoozing past the auto-off
+      // interval would dismiss the alarm even though it wasn't ringing
+      // at that moment.
+      if (!isSnoozing) {
+        unsigned long autoOffMs = (unsigned long)getAutoOffMinutes() * 60000UL;
+        unsigned long ringingElapsedMs = ringingAccumulatedMs + (millis() - ringingSessionStartMillis);
+        if (ringingElapsedMs >= autoOffMs) {
+          dismissAlarm(now);
+        }
       }
     }
   } else if (mode == Mode::SETTINGS) {
@@ -547,12 +574,15 @@ void loop() {
   bool ringingNow = mode == Mode::RINGING;
   updateAlarmSound(ringingNow && !isSnoozing);
   // Keeps an already-lit frontlight from dimming out while the user is
-  // actively in one of these states — Settings open, the alarm time
-  // being edited, or the post-edit/post-enable "x min from now"
-  // countdown showing — per explicit report that it used to fade out
-  // from under them mid-interaction. See Light.h/.cpp for how the
-  // grace period once this goes false again works.
-  bool frontlightKeepAlive = mode == Mode::SETTINGS || editingAlarm || showingAlarmCountdown;
+  // actively in one of these states — Settings open, the Upload
+  // sound/WiFi setup screens (both reached from Settings and, like it,
+  // often used in the dark), the alarm time being edited, or the
+  // post-edit/post-enable "x min from now" countdown showing — per
+  // explicit report that it used to fade out from under them
+  // mid-interaction. See Light.h/.cpp for how the grace period once
+  // this goes false again works.
+  bool frontlightKeepAlive =
+      mode == Mode::SETTINGS || mode == Mode::UPLOAD || mode == Mode::WIFI_SETUP || editingAlarm || showingAlarmCountdown;
   updateLight(now, ringingNow, frontlightKeepAlive);
 
   // Skipped during an active upload: handleSoundUpload() only makes

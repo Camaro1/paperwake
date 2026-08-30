@@ -373,6 +373,8 @@ void drawSettingsRow(int index) {
     int value = editingThis ? getSettingsDraftValue() : getSettingsCurrentValue(index);
     if (item.onOffStyle) {
       snprintf(valueBuf, sizeof(valueBuf), "%s", value ? "On" : "Off");
+    } else if (item.autoManualStyle) {
+      snprintf(valueBuf, sizeof(valueBuf), "%s", value ? "Manual" : "Auto");
     } else if (item.zeroIsOff && value == 0) {
       snprintf(valueBuf, sizeof(valueBuf), "Off");
     } else if (item.showSign) {
