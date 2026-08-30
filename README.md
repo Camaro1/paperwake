@@ -20,6 +20,19 @@ PaperWake is a simple, distraction-free E-ink alarm clock. No apps, no subscript
 - **Lighting:** SK6812 LEDs
 - **Inputs:** EC11 rotary encoder + NO-pushbuttons
 
+## Building
+
+Requires [PlatformIO](https://platformio.org/).
+
+```bash
+cp include/secrets.h.example include/secrets.h
+# fill in WIFI_SSID and WIFI_PASSWORD in include/secrets.h
+
+pio run -e esp32-s3-devkitc-1 -t upload
+```
+
+See [WIRING.md](WIRING.md) for the full GPIO/pinout reference.
+
 ## Status
 
 This is a personal project. The first prototype is being tested and refined.
@@ -30,3 +43,9 @@ This is a personal project. The first prototype is being tested and refined.
 - Frontlight placement: The current enclosure causes the frontlight to cast a shadow over part of the screen, making it difficult to read in the dark.
 - Breakout PCB: Currently, all external components are wired to the development board's GPIO expander using pin headers. A future breakout PCB could integrate the amplifier and provide JST connectors for each external component.
 - Assembly: Improve mounting system for the (recessed)  physical buttons, which are currently challenging to assemble.
+
+## A note on AI
+
+I used Claude quite extensively while developing the firmware for PaperWake. I designed the architecture, UI and overall functionality myself, but relied on AI for a lot of the actual code generation, debugging and iteration.
+
+I’m sharing this because I think it’s useful context when looking at the code. I’m not a professional software developer, and AI made it possible for me to build a GUI and firmware that’s way beyond what I could have written from scratch.

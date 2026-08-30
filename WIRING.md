@@ -1,10 +1,8 @@
-# PaperWake — GPIO wiring overzicht
+# Wiring
 
-Bron: `include/PinConfig.h` — bij wijzigingen daar, dit bestand mee bijwerken.
+## Already built into the CrowPanel board (no wiring needed)
 
-## Al ingebouwd op het CrowPanel-bord (geen bekabeling nodig)
-
-| Onderdeel | GPIO |
+| Component | GPIO |
 |---|---|
 | E-paper SCK | 12 |
 | E-paper MOSI | 11 |
@@ -12,36 +10,36 @@ Bron: `include/PinConfig.h` — bij wijzigingen daar, dit bestand mee bijwerken.
 | E-paper DC | 46 |
 | E-paper CS | 45 |
 | E-paper BUSY | 48 |
-| E-paper voeding (EPD_PWR) | 7 |
-| MENU-knop | 2 |
-| EXIT-knop | 1 |
-| Rotate-switch UP | 6 |
-| Rotate-switch DOWN | 4 |
-| Rotate-switch CONF | 5 |
-| TF-kaart SCK | 39 |
-| TF-kaart MISO | 13 |
-| TF-kaart MOSI | 40 |
-| TF-kaart CS | 10 |
-| TF-kaart voeding | 42 |
-| POWER_LED (tijdelijke sound-indicator) | 41 |
+| E-paper power (EPD_PWR) | 7 |
+| MENU button | 2 |
+| EXIT button | 1 |
+| Rotate switch UP | 6 |
+| Rotate switch DOWN | 4 |
+| Rotate switch CONF | 5 |
+| TF card SCK | 39 |
+| TF card MISO | 13 |
+| TF card MOSI | 40 |
+| TF card CS | 10 |
+| TF card power | 42 |
+| POWER_LED (temporary sound indicator) | 41 |
 
-## Losse componenten die zelf bekabeld worden
+## Discrete components wired separately
 
-| Onderdeel | GPIO | Status |
+| Component | GPIO | Status |
 |---|---|---|
-| EC11-encoder A | 9 | ✅ bekabeld & bevestigd werkend |
-| EC11-encoder B | 16 | ✅ bekabeld & bevestigd werkend |
-| EC11-encoder SW-knop | 15 | ✅ bekabeld & bevestigd werkend |
-| MAX98357A I2S BCLK | 8 | ✅ bekabeld & bevestigd werkend |
-| MAX98357A I2S LRC | 18 | ✅ bekabeld & bevestigd werkend |
-| MAX98357A I2S DIN | 17 | ✅ bekabeld & bevestigd werkend |
-| MAX98357A SD/GAIN | — | vast op 3.3V, geen GPIO nodig |
-| SK1612 LED-strip DIN | 14 | ✅ bekabeld & bevestigd werkend (BIN, indien aanwezig, mee op dezelfde pin) |
-| Externe "Snooze"-knop | 20 | ✅ bekabeld & bevestigd werkend |
-| Externe "Alarm on/off"-knop | 19 | ✅ bekabeld & bevestigd werkend |
+| EC11 encoder A | 9 |
+| EC11 encoder B | 16 |
+| EC11 encoder push button | 15 |
+| MAX98357A I2S BCLK | 8 |
+| MAX98357A I2S LRC | 18 |
+| MAX98357A I2S DIN | 17 |
+| MAX98357A SD/GAIN | — |
+| SK1612 LED strip DIN | 14 |
+| External "Snooze" button | 20 |
+| External "Alarm on/off" button | 19 |
 
-## Nog vrije pinnen (expansion header)
+## Still-free pins (expansion header)
 
 - GPIO 38
 - GPIO 21
-- GPIO 3 — bewust vermeden, boot-strapping-pin
+- GPIO 3 — deliberately avoided, boot-strapping pin
