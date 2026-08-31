@@ -11,7 +11,7 @@ PaperWake is a simple, distraction-free E-ink alarm clock. No apps, no subscript
 - **Frontlight** - Illuminates just the screen in the dark. Stays on when adjusting settings or alarm time.
 - **Customizable** - Adjust the settings (volume, snooze duration, alarm sound, brightness levels...) directly on the device. No app required.
 - **3D-printed enclosure** - Designed with repairability in mind, without compromising on an elegant, timeless aesthetic. 
-- **Open-source** - Make it your own!
+- **Open-source software** - Make it your own!
 
 ## Hardware
 
@@ -19,6 +19,8 @@ PaperWake is a simple, distraction-free E-ink alarm clock. No apps, no subscript
 - **Audio:** MAX98357A I2S amplifier  + 3W speaker
 - **Lighting:** SK6812 LEDs
 - **Inputs:** EC11 rotary encoder + NO-pushbuttons
+
+The print files for the enclosure can be found on my [Printables page](https://www.printables.com/model/1829351-paperwake-an-esp32-powered-e-ink-alarm-clock)
 
 ## Building
 

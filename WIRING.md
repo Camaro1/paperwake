@@ -23,7 +23,7 @@
 | TF card power | 42 |
 | POWER_LED (temporary sound indicator) | 41 |
 
-## Discrete components wired separately
+## External components
 
 | Component | GPIO | Status |
 |---|---|---|

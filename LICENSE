@@ -22,7 +22,7 @@ SOFTWARE.
 
 ---
 
-Exclusion: the "Bricoleering konijn logo" (the rabbit boot-up graphic embedded
+Exclusion: the "Bricoleering "konijn" logo" (the rabbit boot-up graphic embedded
 in this firmware; see include/Icons.h) is excluded from the license above and
 remains all rights reserved. No permission is granted to use, copy, modify, or
 distribute this logo.
