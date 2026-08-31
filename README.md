@@ -35,10 +35,11 @@ See [WIRING.md](WIRING.md) for the full GPIO/pinout reference.
 
 ## Status
 
-This is a personal project. The first prototype is being tested and refined.
+This is a personal project and still a work in progress... The first prototype is being tested and refined.
 
 ## Future improvements
 
+- No power indication: If there is a power outage, the screen "freezes" the current time (given the nature of the E-ink display). A small battery or supercapacitor can be added to draw a warning on the screen before shutting down.
 - Eliminate WiFi-dependency: Avoid relying on WiFi for time synchronization. A future iteration might use an RTC or DCF77 module instead.
 - Frontlight placement: The current enclosure causes the frontlight to cast a shadow over part of the screen, making it difficult to read in the dark.
 - Breakout PCB: Currently, all external components are wired to the development board's GPIO expander using pin headers. A future breakout PCB could integrate the amplifier and provide JST connectors for each external component.
