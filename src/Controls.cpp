@@ -69,14 +69,15 @@ Button *allButtons[] = {&menuBtn, &exitBtn, &upBtn, &downBtn, &confBtn, &encoder
 // wired alongside, not instead of, the rotate switch above. Standard
 // table-based decode: indexed by (previous 2-bit AB reading << 2 |
 // current 2-bit AB reading), yields +1/-1 per valid quarter-step, 0
-// for a repeated/bounced reading. A full mechanical detent is 4
-// quarter-steps on a typical EC11 — kQuarterStepsPerDetent below is
-// the thing to change first if empirical testing (once this is
-// physically wired) shows it detents differently.
+// for a repeated/bounced reading. The fitted EC11 is the 15 pulse /
+// 30 detent variant: two detents per full quadrature cycle, so each
+// mechanical click is half a cycle = 2 quarter-steps (it rests at
+// AB=00 and AB=11 alternately). A 20 pulse / 20 detent EC11 would
+// need 4 here instead.
 constexpr int8_t kQuadratureTable[16] = {
     0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0,
 };
-constexpr int32_t kQuarterStepsPerDetent = 4;
+constexpr int32_t kQuarterStepsPerDetent = 2;
 
 // Two detents completing within this long of each other counts as a
 // "fast" turn (see rotateStepWasFast()). Must be measured right here,
@@ -84,8 +85,10 @@ constexpr int32_t kQuarterStepsPerDetent = 4;
 // corrupted by e-paper partial refreshes, which block loop() for
 // hundreds of ms after every step and would make every step look
 // "slow" no matter how fast the dial is actually spinning (the same
-// class of bug documented for button auto-repeat timing).
-constexpr unsigned long kEncoderFastDetentGapMs = 220;
+// class of bug documented for button auto-repeat timing). 110ms is
+// the old 220ms halved: the 15/30 EC11 now steps twice as often per
+// turn, so this keeps the same knob speed counting as "fast".
+constexpr unsigned long kEncoderFastDetentGapMs = 110;
 
 volatile uint8_t encoderPrevAB = 0;
 volatile int32_t encoderRawSteps = 0;
@@ -93,7 +96,6 @@ volatile int32_t encoderDetentCountAtLastTimestamp = 0;
 volatile unsigned long encoderLastDetentMs = 0;
 volatile unsigned long encoderPrevDetentMs = 0;
 int32_t encoderConsumedSteps = 0;
-int32_t encoderLastDetentSign = 0; // sign of the most recently registered detent; 0 = none yet
 
 // IRAM_ATTR: ESP32 interrupt handlers must live in IRAM, not flash,
 // so they stay callable even while flash is busy (e.g. during a
@@ -244,32 +246,14 @@ void pollAll() {
   unsigned long prevDetentMs = encoderPrevDetentMs;
   interrupts();
   int32_t diff = rawSteps - encoderConsumedSteps;
-  // Strict, full-cycle count by default: only a complete 4-quarter-step
-  // cycle registers as a detent. This is what prevents double-firing —
-  // pollAll() runs far more often than a human can turn the knob, so
-  // it regularly catches raw mid-turn (not-yet-resting) values; a
-  // looser threshold here previously fired early on those transient
-  // states, sometimes twice per physical click.
+  // Strict count: only a complete detent's worth of quarter-steps
+  // registers. This is what prevents double-firing — pollAll() runs
+  // far more often than a human can turn the knob, so it regularly
+  // catches raw mid-turn (not-yet-resting) values; a looser threshold
+  // here would fire early on those transient states.
   int32_t detents = diff / kQuarterStepsPerDetent;
-  if (detents == 0) {
-    // Exception, only right after a direction reversal: on this
-    // hardware the first click after reversing often produces just
-    // ~half the usual raw count (contact bounce right at the reversal
-    // point eats a transition), so strict counting alone would swallow
-    // that first reversed click entirely. Resync straight to the
-    // observed raw value (not by the usual fixed +/-4) so no phantom
-    // debt carries into the next click.
-    int32_t sign = (diff > 0) - (diff < 0);
-    if (sign != 0 && sign != encoderLastDetentSign && (diff >= kQuarterStepsPerDetent / 2 ||
-                                                         diff <= -kQuarterStepsPerDetent / 2)) {
-      detents = sign;
-      encoderConsumedSteps = rawSteps;
-    }
-  } else {
-    encoderConsumedSteps += detents * kQuarterStepsPerDetent;
-  }
+  encoderConsumedSteps += detents * kQuarterStepsPerDetent;
   if (detents != 0) {
-    encoderLastDetentSign = detents > 0 ? 1 : -1;
     // Gap between the two most recent detents, both timestamped inside
     // the ISR — accurate regardless of how late pollAll() itself gets
     // called (e.g. after loop() was blocked by a display refresh).
